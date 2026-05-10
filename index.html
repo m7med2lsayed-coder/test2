@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="محسن برومبت احترافي بالذكاء الاصطناعي">
+  <link rel="manifest" href="manifest.json">
+  <title>محسن البرومبت الذكي</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, sans-serif; background-color: #0f172a; }
+    .card { background: linear-gradient(145deg, #1e293b, #0f172a); border: 1px solid #334155; }
+    textarea:focus, input:focus, select:focus { outline: none; border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56,189,248,0.3); }
+    .selected-type { background-color: #0ea5e9 !important; color: white !important; border-color: #0284c7 !important; }
+    .copy-btn:active { transform: scale(0.96); }
+    .modal-overlay { background: rgba(0,0,0,0.85); backdrop-filter: blur(4px); }
+    .spinner { border: 3px solid #334155; border-top: 3px solid #38bdf8; border-radius: 50%; width: 24px; height: 24px; animation: spin 0.8s linear infinite; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    #debugLog { font-family: 'Courier New', monospace; font-size: 11px; max-height: 200px; overflow-y: auto; }
+  </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+  <!-- مودال الـ Token -->
+  <div id="tokenModal" class="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="card rounded-2xl p-6 w-full max-w-md shadow-2xl text-white">
+      <h2 class="text-xl font-bold mb-2">🔑 إعداد Hugging Face API</h2>
+      <p class="text-gray-400 text-sm mb-1">
+        1. سجّل مجاناً في <a href="https://huggingface.co/join" target="_blank" class="text-cyan-400 underline">Hugging Face</a>
+      </p>
+      <p class="text-gray-400 text-sm mb-1">
+        2. اذهب إلى <a href="https://huggingface.co/settings/tokens" target="_blank" class="text-cyan-400 underline">Settings → Access Tokens</a>
+      </p>
+      <p class="text-gray-400 text-sm mb-4">
+        3. أنشئ Token جديد (نوع Read) وانسخه هنا
+      </p>
+      <input id="hfTokenInput" type="password" placeholder="hf_xxxxxxxxxxxxxxxxxxxx" 
+             class="w-full bg-slate-800 border border-slate-600 rounded-xl p-3 text-white text-sm mb-3 placeholder-gray-500">
+      <p id="tokenError" class="text-red-400 text-xs mb-3 hidden">⚠️ الرجاء إدخال Token صحيح يبدأ بـ hf_</p>
+      
+      <!-- اختيار الموديل -->
+      <label class="text-sm text-gray-300 mb-1 block">اختر النموذج:</label>
+      <select id="modelSelect" class="w-full bg-slate-800 border border-slate-600 rounded-xl p-2 text-white text-sm mb-3">
+        <option value="google/gemma-2-2b-it">Google Gemma 2B (سريع)</option>
+        <option value="mistralai/Mistral-7B-Instruct-v0.3">Mistral 7B (دقيق)</option>
+        <option value="microsoft/Phi-3.5-mini-instruct">Microsoft Phi-3.5 (متوسط)</option>
+        <option value="Qwen/Qwen2.5-1.5B-Instruct">Qwen 2.5 1.5B (خفيف جداً)</option>
+      </select>
+
+      <div class="flex gap-2">
+        <button id="saveTokenBtn" class="flex-1 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white font-bold py-3 rounded-xl transition shadow-lg">
+          ✅ حفظ وتفعيل
+        </button>
+        <button id="skipTokenBtn" class="px-4 py-3 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-xl transition text-sm">
+          تخطي
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- التطبيق الرئيسي -->
+  <div class="card rounded-2xl p-6 w-full max-w-3xl shadow-2xl text-white">
+    <div class="flex justify-between items-center mb-2">
+      <h1 class="text-2xl font-bold">✨ محسن البرومبت الذكي</h1>
+      <button id="changeTokenBtn" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded-lg transition">⚙️ الإعدادات</button>
+    </div>
+    <p class="text-gray-400 text-sm mb-2 text-center">يكتب المستخدم فكرته ويتعرف التطبيق على نوعها ويعطي صيغتين محسّنتين</p>
+    
+    <div id="apiStatus" class="text-xs text-center mb-4">
+      <span id="statusDot" class="inline-block w-2 h-2 rounded-full bg-yellow-400"></span>
+      <span id="statusText" class="text-gray-400 ml-1">الرجاء إدخال Hugging Face Token</span>
+    </div>
+
+    <!-- اختيار النوع -->
+    <div class="flex flex-wrap justify-center gap-2 mb-5" id="typeSelector">
+      <button data-type="general" class="selected-type px-4 py-2 rounded-full border border-gray-500 text-sm font-medium transition hover:bg-gray-700">📋 أمر عادي</button>
+      <button data-type="image" class="px-4 py-2 rounded-full border border-gray-500 text-sm font-medium transition hover:bg-gray-700">🖼️ صورة</button>
+      <button data-type="video" class="px-4 py-2 rounded-full border border-gray-500 text-sm font-medium transition hover:bg-gray-700">🎬 فيديو</button>
+    </div>
+
+    <textarea id="userPrompt" rows="3" placeholder="اكتب فكرتك هنا... مثال: أرسم قطة تلعب في الحديقة"
+              class="w-full bg-slate-800 border border-slate-600 rounded-xl p-4 text-white text-base resize-none placeholder-gray-500"></textarea>
+
+    <button id="enhanceBtn" class="w-full mt-4 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white font-bold py-3 rounded-xl transition shadow-lg flex items-center justify-center gap-2">
+      <span id="enhanceBtnText">🚀 حسّن البرومبت</span>
+      <span id="enhanceSpinner" class="spinner hidden"></span>
+    </button>
+
+    <!-- النتائج -->
+    <div id="results" class="hidden mt-6 space-y-4">
+      <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700">
+        <div class="flex justify-between items-center mb-2">
+          <span class="text-sm font-semibold text-cyan-400">🇸🇦 العربية المحسّنة</span>
+          <button class="copy-btn text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded-lg transition" data-target="arabicResult">📋 نسخ</button>
+        </div>
+        <p id="arabicResult" class="text-gray-200 leading-relaxed whitespace-pre-wrap"></p>
+      </div>
+      <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700">
+        <div class="flex justify-between items-center mb-2">
+          <span class="text-sm font-semibold text-cyan-400">🇬🇧 English Enhanced</span>
+          <button class="copy-btn text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded-lg transition" data-target="englishResult">📋 Copy</button>
+        </div>
+        <p id="englishResult" class="text-gray-200 leading-relaxed whitespace-pre-wrap"></p>
+      </div>
+      <p id="detectedTypeNote" class="text-xs text-gray-500 text-center"></p>
+    </div>
+
+    <!-- Debug Log -->
+    <div id="debugSection" class="hidden mt-6 bg-gray-950 rounded-xl p-4 border border-gray-700">
+      <div class="flex justify-between items-center mb-2">
+        <span class="text-xs font-semibold text-yellow-400">🔍 سجل التصحيح (Debug Log)</span>
+        <button id="clearDebugBtn" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">مسح</button>
+      </div>
+      <pre id="debugLog" class="text-green-400 text-xs leading-relaxed">انتظر العملية...</pre>
+    </div>
+  </div>
+
+  <script>
+    // ============ الإعدادات ============
+    let hfToken = localStorage.getItem('hf_token') || '';
+    let selectedModel = localStorage.getItem('hf_model') || 'google/gemma-2-2b-it';
+    const HF_API_BASE = 'https://api-inference.huggingface.co/models/';
+
+    // ============ عناصر الصفحة ============
+    const tokenModal = document.getElementById('tokenModal');
+    const hfTokenInput = document.getElementById('hfTokenInput');
+    const modelSelect = document.getElementById('modelSelect');
+    const saveTokenBtn = document.getElementById('saveTokenBtn');
+    const skipTokenBtn = document.getElementById('skipTokenBtn');
+    const changeTokenBtn = document.getElementById('changeTokenBtn');
+    const tokenError = document.getElementById('tokenError');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const userPrompt = document.getElementById('userPrompt');
+    const enhanceBtn = document.getElementById('enhanceBtn');
+    const enhanceBtnText = document.getElementById('enhanceBtnText');
+    const enhanceSpinner = document.getElementById('enhanceSpinner');
+    const resultsDiv = document.getElementById('results');
+    const arabicResult = document.getElementById('arabicResult');
+    const englishResult = document.getElementById('englishResult');
+    const detectedTypeNote = document.getElementById('detectedTypeNote');
+    const typeButtons = document.querySelectorAll('#typeSelector button');
+    const debugSection = document.getElementById('debugSection');
+    const debugLog = document.getElementById('debugLog');
+    const clearDebugBtn = document.getElementById('clearDebugBtn');
+
+    let currentDetectedType = 'general';
+
+    // ============ Debug ============
+    function logDebug(msg) {
+      debugSection.classList.remove('hidden');
+      debugLog.textContent += `\n[${new Date().toLocaleTimeString()}] ${msg}`;
+      debugLog.scrollTop = debugLog.scrollHeight;
+      console.log(msg);
+    }
+
+    clearDebugBtn.addEventListener('click', () => {
+      debugLog.textContent = '';
+    });
+
+    // ============ حالة API ============
+    function updateApiStatus() {
+      if (hfToken && hfToken.startsWith('hf_')) {
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-green-400';
+        statusText.textContent = `✅ مفعّل - ${selectedModel}`;
+      } else {
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-yellow-400';
+        statusText.textContent = '⚠️ أدخل Hugging Face Token';
+      }
+    }
+
+    // ============ المودال ============
+    function showTokenModal() {
+      tokenModal.classList.remove('hidden');
+      hfTokenInput.value = hfToken || '';
+      modelSelect.value = selectedModel;
+      tokenError.classList.add('hidden');
+    }
+
+    function hideTokenModal() {
+      tokenModal.classList.add('hidden');
+    }
+
+    saveTokenBtn.addEventListener('click', () => {
+      const token = hfTokenInput.value.trim();
+      if (!token.startsWith('hf_')) {
+        tokenError.classList.remove('hidden');
+        return;
+      }
+      hfToken = token;
+      selectedModel = modelSelect.value;
+      localStorage.setItem('hf_token', hfToken);
+      localStorage.setItem('hf_model', selectedModel);
+      tokenError.classList.add('hidden');
+      hideTokenModal();
+      updateApiStatus();
+      logDebug(`✅ تم حفظ الـ Token والموديل: ${selectedModel}`);
+    });
+
+    skipTokenBtn.addEventListener('click', hideTokenModal);
+    changeTokenBtn.addEventListener('click', showTokenModal);
+
+    // عرض المودال لو مفيش Token
+    if (!hfToken || !hfToken.startsWith('hf_')) {
+      showTokenModal();
+    }
+    modelSelect.value = selectedModel;
+    updateApiStatus();
+
+    // ============ تحديد النوع ============
+    function detectType(text) {
+      const lower = text.toLowerCase();
+      const imgKeys = ['ارسم', 'صورة', 'لوحة', 'رسم', 'design', 'draw', 'picture', 'image', 'illustration', 'painting', 'render', 'photograph', 'photo', 'لوجو', 'بوستر', 'poster', 'graphic'];
+      const vidKeys = ['فيديو', 'مقطع', 'أنيمشن', 'حرك', 'video', 'animation', 'movie', 'clip', 'motion', 'film', 'cinematic', 'فيلم', 'مونتاج'];
+      let imgScore = imgKeys.filter(k => lower.includes(k)).length;
+      let vidScore = vidKeys.filter(k => lower.includes(k)).length;
+      if (imgScore > vidScore) return 'image';
+      if (vidScore > imgScore) return 'video';
+      return 'general';
+    }
+
+    function setActiveTypeButton(type) {
+      typeButtons.forEach(btn => btn.classList.toggle('selected-type', btn.getAttribute('data-type') === type));
+    }
+
+    typeButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentDetectedType = btn.getAttribute('data-type');
+        setActiveTypeButton(currentDetectedType);
+      });
+    });
+
+    userPrompt.addEventListener('input', () => {
+      const txt = userPrompt.value.trim();
+      if (txt.length > 3) {
+        currentDetectedType = detectType(txt);
+        setActiveTypeButton(currentDetectedType);
+      }
+    });
+
+    // ============ استدعاء Hugging Face API ============
+    async function callHFAPI(promptText) {
+      const typeLabel = { general: 'text/general', image: 'image generation', video: 'video generation' }[currentDetectedType];
+
+      const systemPrompt = `You are a professional prompt engineer. Enhance the user's raw idea into a professional prompt in BOTH Arabic and English.
+Type: ${typeLabel}
+
+RULES:
+1. Output ONLY a valid JSON object. No extra text. No markdown.
+2. JSON format: {"arabic":"...","english":"..."}
+3. For IMAGE: add artistic style, lighting, composition, resolution, art movement.
+4. For VIDEO: add cinematic details, camera movement, frame rate, color grading.
+5. For GENERAL: make it clear, comprehensive, well-structured.
+6. Preserve the original intent. Keep it one sentence or short paragraph.`;
+
+      const userMsg = `Raw idea: "${promptText}"\nType: ${typeLabel}\n\nEnhanced JSON:`;
+
+      const payload = {
+        inputs: `<|system|>\n${systemPrompt}</s>\n<|user|>\n${userMsg}</s>\n<|assistant|>\n`,
+        parameters: {
+          max_new_tokens: 500,
+          temperature: 0.7,
+          do_sample: true,
+          top_p: 0.95
+        }
+      };
+
+      logDebug(`🚀 إرسال طلب إلى: ${selectedModel}`);
+      logDebug(`📝 النوع: ${typeLabel}`);
+      logDebug(`📤 المدخلات: ${promptText.substring(0, 80)}...`);
+
+      const response = await fetch(HF_API_BASE + selectedModel, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${hfToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+
+      logDebug(`📡 حالة الاستجابة: ${response.status} ${response.statusText}`);
+
+      if (!response.ok) {
+        let errText = await response.text();
+        logDebug(`❌ خطأ HTTP: ${errText.substring(0, 300)}`);
+        throw new Error(`HTTP ${response.status}: ${errText.substring(0, 150)}`);
+      }
+
+      const data = await response.json();
+      logDebug(`📥 استجابة خام: ${JSON.stringify(data).substring(0, 400)}`);
+
+      let generatedText = '';
+      if (Array.isArray(data) && data.length > 0) {
+        generatedText = data[0]?.generated_text || data[0]?.summary_text || '';
+      } else if (typeof data === 'string') {
+        generatedText = data;
+      } else if (data.generated_text) {
+        generatedText = data.generated_text;
+      } else if (data[0]?.generated_text) {
+        generatedText = data[0].generated_text;
+      }
+
+      if (!generatedText) {
+        logDebug('⚠️ النموذج رجع استجابة فارغة. جاري تحميل النموذج...');
+        throw new Error('MODEL_LOADING');
+      }
+
+      logDebug(`📝 النص المولد: ${generatedText.substring(0, 300)}`);
+
+      // استخراج JSON بطرق متعددة
+      let parsed = null;
+      
+      // محاولة 1: JSON مباشر
+      try {
+        parsed = JSON.parse(generatedText.trim());
+      } catch (e) {}
+
+      // محاولة 2: استخراج من النص
+      if (!parsed) {
+        const match = generatedText.match(/\{[\s\S]*?\}/);
+        if (match) {
+          try {
+            parsed = JSON.parse(match[0]);
+          } catch (e) {}
+        }
+      }
+
+      // محاولة 3: البحث عن العربي والإنجليزي
+      if (!parsed || !parsed.arabic || !parsed.english) {
+        logDebug('⚠️ JSON غير صالح، جاري الاستخراج اليدوي...');
+        const arMatch = generatedText.match(/(?:arabic|العربية)[:\s]+["']?([^"'\n]{20,})/i);
+        const enMatch = generatedText.match(/(?:english|الإنجليزية)[:\s]+["']?([^"'\n]{20,})/i);
+        if (arMatch && enMatch) {
+          parsed = { arabic: arMatch[1].trim(), english: enMatch[1].trim() };
+        }
+      }
+
+      if (!parsed || !parsed.arabic || !parsed.english) {
+        logDebug('❌ فشل استخراج النتائج من النموذج');
+        throw new Error('PARSE_ERROR');
+      }
+
+      logDebug(`✅ نجحت العملية!`);
+      return { ar: parsed.arabic.trim(), en: parsed.english.trim() };
+    }
+
+    // ============ النسخة الاحتياطية ============
+    function fallbackEnhance(text, type) {
+      let cleanAr = text.replace(/ارسم|صمم|أنشئ|اعمل|اصنع|أكتب|اريد|أبغى|عايز|هات|اعطني|صوره|فيديو|رسم|لوحة|مقطع/gi, '').trim();
+      let cleanEn = text.replace(/draw|design|make|create|generate|write|give me|i want|please|an? /gi, '').trim();
+      if (!cleanAr) cleanAr = text;
+      if (!cleanEn) cleanEn = text;
+
+      if (type === 'image') {
+        return {
+          ar: `صورة فائقة الدقة لـ "${cleanAr}"، إضاءة احترافية، تفاصيل دقيقة، دقة 8K، بأسلوب فني جذاب.`,
+          en: `A highly detailed image of ${cleanEn}, professional lighting, 8K resolution, intricate details, trending on ArtStation.`
+        };
+      } else if (type === 'video') {
+        return {
+          ar: `فيديو سينمائي لـ "${cleanAr}"، حركة كاميرا سلسة، 4K، تدرج لوني احترافي، عمق ميداني.`,
+          en: `A cinematic video of ${cleanEn}, smooth camera, 4K, professional color grading, depth of field.`
+        };
+      } else {
+        return {
+          ar: `أرغب في "${text}"، يرجى تقديم إجابة شاملة ومنظمة مع أمثلة.`,
+          en: `I would like you to ${cleanEn}, please provide a comprehensive, well-structured response with examples.`
+        };
+      }
+    }
+
+    // ============ زر التحسين ============
+    enhanceBtn.addEventListener('click', async () => {
+      const text = userPrompt.value.trim();
+      if (!text) {
+        alert('الرجاء إدخال نص البرومبت أولاً');
+        return;
+      }
+
+      enhanceBtn.disabled = true;
+      enhanceBtnText.textContent = '⏳ جاري التحسين...';
+      enhanceSpinner.classList.remove('hidden');
+      resultsDiv.classList.add('hidden');
+      debugLog.textContent = '';
+
+      let result;
+      let usedAI = false;
+      let errorMsg = '';
+
+      if (hfToken && hfToken.startsWith('hf_')) {
+        try {
+          result = await callHFAPI(text);
+          usedAI = true;
+        } catch (err) {
+          errorMsg = err.message;
+          logDebug(`⚠️ فشل API: ${errorMsg}`);
+          
+          if (err.message === 'MODEL_LOADING') {
+            logDebug('⏳ النموذج قيد التحميل في Hugging Face... يرجى الانتظار 20-30 ثانية والمحاولة مجدداً.');
+          }
+          
+          // استخدام الاحتياطي
+          result = fallbackEnhance(text, currentDetectedType);
+          logDebug('🔄 تم استخدام الوضع المحلي الاحتياطي');
+        }
+      } else {
+        result = fallbackEnhance(text, currentDetectedType);
+        showTokenModal();
+        logDebug('🔄 لا يوجد Token، استخدام الوضع المحلي');
+      }
+
+      arabicResult.textContent = result.ar;
+      englishResult.textContent = result.en;
+
+      const typeLabels = { general: 'أمر عادي', image: 'صورة', video: 'فيديو' };
+      let note = `✨ النوع: ${typeLabels[currentDetectedType]}`;
+      if (usedAI) {
+        note += ' (AI - Hugging Face)';
+      } else if (hfToken && errorMsg === 'MODEL_LOADING') {
+        note += ' ⚠️ النموذج قيد التحميل - جرب بعد 30 ثانية';
+      } else {
+        note += ' (الوضع المحلي)';
+      }
+      detectedTypeNote.textContent = note;
+      resultsDiv.classList.remove('hidden');
+
+      enhanceBtn.disabled = false;
+      enhanceBtnText.textContent = '🚀 حسّن البرومبت';
+      enhanceSpinner.classList.add('hidden');
+    });
+
+    // ============ نسخ ============
+    document.querySelectorAll('.copy-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-target');
+        const txt = document.getElementById(targetId).textContent;
+        navigator.clipboard.writeText(txt).then(() => {
+          const orig = btn.innerHTML;
+          btn.innerHTML = '✓ تم النسخ';
+          setTimeout(() => btn.innerHTML = orig, 1500);
+        });
+      });
+    });
+
+    // ============ Service Worker ============
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').then(r => console.log('SW مسجل'))
+          .catch(e => console.log('فشل SW', e));
+      });
+    }
+  </script>
+</body>
+</html>
