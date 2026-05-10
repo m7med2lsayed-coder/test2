@@ -1,7 +1,7 @@
 {
   "name": "محسن البرومبت الذكي",
   "short_name": "برومبت محسن",
-  "description": "يحسن البرومبت بالذكاء الاصطناعي - Hugging Face",
+  "description": "يحسن البرومبت ويصنفه إلى أمر عادي، صورة، أو فيديو باستخدام Hugging Face AI",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",
